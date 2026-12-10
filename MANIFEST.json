@@ -1,0 +1,21 @@
+{
+  "created_date": "2026-12-11",
+  "purpose": "Student LCM-X and Hindsight setup only",
+  "files": {
+    "APPLY_PROMPT.md": "d5f63389ad72be5edaed5d10dbd1ba1ce0e0de0844ec76ed82b7135da1eefadc",
+    "README.md": "a2d7d827e67939a093252ba31f650e7d51271447c06896135196a56fb4d882a7",
+    "config/environment.txt": "aea0167103770130702350b9fb316392b7ef92c5d25efb1f0b9154ebca9ac0c3",
+    "config/hermes-merge.json": "0efaefabb23ee4ce87f549eba4b0533b29684e0ac3378fba0b6c4df7b8090e5a",
+    "config/hindsight-merge.json": "ab0525263db459264b15ef2390cfc50240b3822c393beaab8fe9935678d2d479",
+    "patches/lcm-x/00-unlimited-timing.patch": "e27a9306e56fbf497711d9b9f64910c5abc75921fdb2f0e86e866436cd451771",
+    "patches/lcm-x/compaction.patch": "d9ed1f6dd4b2559b9287f89f8be880f53313e6d8978c040786ea9d11ceb112e3",
+    "patches/lcm-x/engine.patch": "8a7383a09360b78fdbf0992ae9de12e770e5b0bd4803239202c2aae35b12ea51",
+    "patches/lcm-x/local_session_runtime.py": "758920e11592c2835dae79029c46b288df772f49acb5309fd3c0583bb92c65d9",
+    "patches/lcm-x/local_summary_timing.py": "806e3ff31530819a20e6f22f572be3eb9a04af8b93322c2cc5da83278fb915e9",
+    "patches/lcm-x/local_total_target.py": "692b8909f42ff55b928aa4d5d7e58f918f6e281b6c512c09d6ffe8441bea560a",
+    "patches/lcm-x/tests/test_fix.py": "380ed0da36700b707358d1637dc9595e4c6ba784a1b39aeb9da3dd9a971b9888",
+    "patches/lcm-x/tests/test_http_route.py": "170425695f2c729c870cc52ac86bf5d68f93e8ff5797e4c20999d1b9ce93c945",
+    "patches/lcm-x/tests/test_target.py": "31b3b8355e836b5536db6049600a2f40eab201267c7798883b028ef8dc95fd35",
+    "verify_bundle.py": "66c2eb0a8fa3acecea43f7b4936a1a8bdd25afe994ac1d4dee90a96006450ac4"
+  }
+}

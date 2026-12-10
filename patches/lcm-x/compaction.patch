@@ -1,0 +1,69 @@
+--- compaction.py
++++ compaction.py
+@@ -64,6 +64,7 @@
+ from .sqlite_util import PhaseSqlTrace, _is_sqlite_locked_error
+ from .store_complete import _UID_COPY_SOURCES, _UID_DROP_INPUT, _UidDropState
+ from .survival_fit import _RECOVERY_THRESHOLD_SHARE
++from .local_total_target import pass_limit as _total_target_pass_limit
+ from .tokens import count_message_tokens, count_messages_tokens, count_tokens
+ 
+ _UNPROVEN_FILTER_EXCLUSION = object()
+@@ -2644,6 +2645,11 @@
+                 # Default to one leaf budget capped at a quarter of the threshold, so a small window's prefix cannot fill it (rc3 compacted on every 32K call).
+                 state.sweep_target_tokens = min(state.sweep_target_tokens, int(self.threshold_tokens * _DEFAULT_SWEEP_TARGET_THRESHOLD_SHARE))
+         state.sweep_target_tokens = max(1, state.sweep_target_tokens)
++        from .local_total_target import prepare as prepare_total_target
++        prepare_total_target(self, state)
++        state.budget.sweep_active = state.threshold_full_sweep_active
++        if state.threshold_full_sweep_active:
++            state.budget.soft = 0.0
+         state.sweep_summary_prefix_before = (
+             self._summary_frontier_tokens() if state.threshold_full_sweep_active else 0
+         )
+@@ -2664,7 +2670,8 @@
+             }
+         # #671: an automatic threshold pass (the #651 candidate; never a recovery attempt) first tries the free
+         # cuts: no leaf, no condensation, no model call when they reach the target.
+-        if self._no_progress_candidate and not recovery_attempt:
++        from .local_total_target import current as current_total_target
++        if self._no_progress_candidate and not recovery_attempt and current_total_target(self) is None:
+             exited = self._stub_first_exit(
+                 messages, state.working_messages, state.anchor_source_messages, state.pressure_messages, state.observed_prompt_tokens
+             )
+@@ -2696,7 +2703,7 @@
+         base_max_leaf_passes = 4 if self._config.dynamic_leaf_chunk_enabled else 1
+         state.max_leaf_passes = base_max_leaf_passes
+         if state.threshold_full_sweep_active:
+-            state.max_leaf_passes = _THRESHOLD_FULL_SWEEP_MAX_PASSES
++            state.max_leaf_passes = _total_target_pass_limit(self, _THRESHOLD_FULL_SWEEP_MAX_PASSES)
+         if state.deferred_maintenance_active:
+             state.max_leaf_passes = max(1, self._config.deferred_maintenance_max_passes)
+         return "next", None
+@@ -2718,7 +2725,7 @@
+                 state.pre_leaf_condensation_passes, state.pre_leaf_condensation_reason = (
+                     self._run_threshold_sweep_condensation(
+                         target_tokens=state.sweep_target_tokens,
+-                        pass_budget=_THRESHOLD_FULL_SWEEP_MAX_PASSES - 1,
++                        pass_budget=_total_target_pass_limit(self, _THRESHOLD_FULL_SWEEP_MAX_PASSES) - 1,
+                         deadline=state.sweep_deadline,
+                         focus_topic=focus_topic,
+                     )
+@@ -3395,7 +3402,7 @@
+                 elif state.sweep_raw_drained:
+                     remaining_passes = max(
+                         0,
+-                        _THRESHOLD_FULL_SWEEP_MAX_PASSES - state.leaf_passes - state.pre_leaf_condensation_passes,
++                        _total_target_pass_limit(self, _THRESHOLD_FULL_SWEEP_MAX_PASSES) - state.leaf_passes - state.pre_leaf_condensation_passes,
+                     )
+                     state.condensation_passes, state.sweep_stop_reason = (
+                         self._run_threshold_sweep_condensation(
+@@ -3799,6 +3806,9 @@
+             state.prep_freed += count_messages_tokens(leaf.source_lookup_chunk) - count_tokens(leaf.summary_text)
+         state.level3_leaves += leaf.level == 3
+         state.estimated_active_tokens = max(0, state.estimated_active_tokens - leaf.source_tokens + leaf.summary_tokens)
++        from .local_total_target import reached as total_target_reached
++        if total_target_reached(self, state):
++            return "break", None
+         if leaf.prepared is not None:
+             if state.estimated_active_tokens <= state.prep_low_water:  # design §4.4, D-10: the leaf path stops at L
+                 state.sweep_stop_reason = "prepared_leaves_promoted"

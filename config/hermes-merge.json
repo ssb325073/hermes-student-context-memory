@@ -1,0 +1,24 @@
+{
+  "context": {
+    "engine": "lcm-x"
+  },
+  "compression": {
+    "enabled": true,
+    "threshold": 0.9,
+    "target_ratio": 0.2,
+    "protect_last_n": 10,
+    "abort_on_summary_failure": false,
+    "codex_gpt55_autoraise": false
+  },
+  "auxiliary": {
+    "compression": {
+      "provider": "main",
+      "model": "",
+      "timeout": 0,
+      "reasoning_effort": "medium"
+    }
+  },
+  "lcm": {
+    "unlimited_summary_time": true
+  }
+}

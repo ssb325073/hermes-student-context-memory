@@ -1,0 +1,66 @@
+--- engine.py
++++ engine.py
+@@ -3043,7 +3043,16 @@
+     @wraps(CompactionMixin.compress)
+     def compress(self, messages, *args, **kwargs):
+         # All compaction routes converge here, with the original host list still available.
+-        result = super().compress(messages, *args, **kwargs)
++        from .local_session_runtime import compression_runtime
++        from .local_total_target import total_target, report
++        with compression_runtime(self), total_target(self, messages) as goal:
++            result = (messages if goal is not None and goal.known and goal.before <= goal.limit
++                      else super().compress(messages, *args, **kwargs))
++            if goal is not None and isinstance(result, list):
++                try:
++                    report(self, goal, result)
++                except Exception:
++                    logger.warning("Whole-request target diagnostics failed; keeping the compressed result", exc_info=True)
+         if result is messages or not isinstance(result, list):
+             return result
+         with_api = {id(row): row for row in result if isinstance(row, dict) and "api_content" in row}
+@@ -3596,9 +3605,12 @@
+                 if max_tokens > 0
+                 else self._pressure_yield_tail_token_limit
+             )
++        from .local_total_target import protected_count, current as current_total_target
++        if current_total_target(self) is not None:
++            max_tokens = 0  # configured recent messages are a hard floor, not a target-fitting knob
+         return resolve_fresh_tail_boundary(
+             messages,
+-            fresh_tail_count=self._config.fresh_tail_count,
++            fresh_tail_count=protected_count(self),
+             fresh_tail_max_tokens=max_tokens,
+         )
+ 
+@@ -4847,6 +4859,22 @@
+         with self._exclusive_lifecycle("rebind"):
+             if session_db is not None:  # a call without a handle keeps the one already held
+                 self._host_session_db = session_db
++            # Local integration: Hermes also binds a newly constructed engine for
++            # cold manual compression. Initialize through the normal lifecycle,
++            # preserving all auxiliary/stateless/closed-engine exclusions.
++            if not self._session_id and not self._stable_use_closed:
++                if (self._thread_context_stateless()
++                    or self._thread_context_has_auxiliary_session(session_id)
++                    or self._is_live_auxiliary_child_session(session_id, "", {})
++                    or self._in_process_parent_session_id({})):
++                    return
++                prior = self._lifecycle.get_by_session(session_id)
++                if prior and prior.current_session_id not in (None, session_id):
++                    raise RuntimeError("LCM-X cold bind refers to a retired session; refusing to replace the current conversation")
++                self._on_session_start_unlocked(
++                    session_id, conversation_id=prior.conversation_id if prior else session_id
++                )
++                return
+             if (
+                 self._stable_use_closed
+                 or not self._session_id
+@@ -6263,6 +6291,8 @@
+         status["engine"] = ENGINE_NAME
+         status["identity_migration"] = self.identity_migration
+         status["runtime_identity"] = self.get_runtime_identity()
++        from .local_total_target import last_report
++        status["whole_request_target"] = last_report(self)
+         status["ingest_protection"] = sensitive_pattern_status(self._config)
+         try:
+             status["source_lineage"] = self._store.get_source_stats(session_id or None)

@@ -1,0 +1,66 @@
+--- a/plugins/hermes-lcm-x/engine.py
++++ b/plugins/hermes-lcm-x/engine.py
+@@ -2172,6 +2172,10 @@
+ 
+         def valid(value) -> bool:
+             return isinstance(value, (int, float)) and math.isfinite(value)
++
++        from .local_summary_timing import enabled as unlimited_summary_time
++        if unlimited_summary_time():
++            return 0.0, math.inf
+ 
+         hard = getattr(self._config, "foreground_hard_seconds", None)
+         hard = float(hard) if valid(hard) and hard > 0 else _THRESHOLD_FULL_SWEEP_MAX_SECONDS
+--- a/plugins/hermes-lcm-x/escalation.py
++++ b/plugins/hermes-lcm-x/escalation.py
+@@ -727,7 +727,9 @@
+             call_kwargs["timeout"] = timeout
+         if _accepts_route_info(call_llm):  # #682: the host names the provider/model it used
+             call_kwargs["route_info"] = route_info
+-        with _host_stream_deadline_scope(getattr(_summary_call, "stream_deadline", None)):
++        from .local_summary_timing import call_scope
++        unlimited_scope = call_scope(call_kwargs)
++        with unlimited_scope if unlimited_scope is not None else _host_stream_deadline_scope(getattr(_summary_call, "stream_deadline", None)):
+             response = call_llm(**call_kwargs)
+         if getattr(response.choices[0], "finish_reason", None) == "content_filter":
+             raise SummaryContentFilterError("content_filter")
+@@ -784,8 +786,10 @@
+     """Collect one invocation without changing the provider or invocation seams."""
+     _summary_call.route, _summary_call.error = {}, None  # #682: filled by _call_llm_for_summary
+     _summary_call.contract = ""
+-    _summary_call.stream_deadline = budget.usable_deadline if budget is not None else None
+-    deadline_installed = budget is not None and _host_stream_deadline_seam()
++    from .local_summary_timing import enabled as unlimited_summary_time
++    unlimited = unlimited_summary_time()
++    _summary_call.stream_deadline = budget.usable_deadline if budget is not None and not unlimited else None
++    deadline_installed = budget is not None and not unlimited and _host_stream_deadline_seam()
+     started = time.monotonic()
+     try:
+         result = _invoke_summary_llm(
+--- /dev/null
++++ b/plugins/hermes-lcm-x/local_summary_timing.py
+@@ -0,0 +1,24 @@
++"""Local opt-in timing policy for LCM summary calls; no Hermes core-file changes."""
++import contextlib
++
++def enabled():
++    from hermes_cli.config import load_config_readonly
++    config = load_config_readonly() or {}
++    return (config.get('lcm') or {}).get('unlimited_summary_time') is True
++
++def call_scope(call_kwargs):
++    if not enabled():
++        return None
++    from agent import auxiliary_client as host
++    import httpx
++    route = host._get_auxiliary_task_config('compression')
++    provider = call_kwargs.get('provider') or route.get('provider')
++    if provider != 'openai-codex':
++        raise ValueError('Local unlimited summary timing is verified only for openai-codex; configure that compression route explicitly.')
++    # A Timeout object disables HTTP read/total deadlines and is intentionally not
++    # interpreted as a numeric watchdog budget by CodexAuxiliaryClient. Its
++    # existing protected-cancellation polling and error handling stay in place.
++    call_kwargs['timeout'] = httpx.Timeout(None)
++    # Callable returning None overrides an inherited wall deadline; a literal
++    # None is only passthrough in the host's public deadline context manager.
++    return host.aux_stream_deadline(lambda: None)
